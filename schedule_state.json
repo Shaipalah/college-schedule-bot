@@ -1,8 +1,8 @@
 {
   "xls": {
-    "url": "https://rgkript.ru/wp-content/uploads//2026/11/24.11.2026_crd_na-sajt.xls",
-    "sha256": "7a5e341024e0868a411eb9ce436a1a30a13f0739e34e01b6b8902300419e0aee",
-    "title": "Расписание звонков"
+    "url": "https://rgkript.ru/wp-content/uploads//2026/11/01.12.2026-dlya-sajta_crd.xls",
+    "sha256": "8c874a71a3641b1447d4a1ee04b5cc7a1cda40e8e2df5e10cd4ed10e5ef14a38",
+    "title": "Расписание учебных занятий с 01.12.2026"
   },
   "pdfs": {
     "https://rgkript.ru/wp-content/uploads//2026/11/ZAMENY-28.11.26-g..pdf": {
@@ -12,6 +12,10 @@
     "https://rgkript.ru/wp-content/uploads//2026/11/ZAMENY-30.11.26-g.pdf": {
       "sha256": "aceb6e4f420d3d2a41bbb92064c1387d8bfc2fac1dc6c2d3b88315443e08365a",
       "title": "ЗАМЕНЫ на 30.11.2026 г."
+    },
+    "https://rgkript.ru/wp-content/uploads//2026/11/ZAMENY-01.12.26-g.pdf": {
+      "sha256": "3ccd2355f52c0f17aa5cfb79c093fd8fe0d1510105b536c7526f5a67b4c98b5c",
+      "title": "ЗАМЕНЫ на 01.12.2026 г."
     }
   }
 }
