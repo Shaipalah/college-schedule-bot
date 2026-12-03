@@ -1,11 +1,6 @@
 name: Check RGKRIPT Schedule
 
 on:
-  schedule:
-    # 14:15 and 18:15 MSK (11:15 and 15:15 UTC), Sun-Fri
-    - cron: "15 11,15 * * 0-5"
-    # 07:30 MSK (04:30 UTC), Mon-Sat
-    - cron: "30 4 * * 1-6"
   workflow_dispatch:
 
 permissions:
