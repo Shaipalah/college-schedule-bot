@@ -133,17 +133,25 @@ class ScheduleBrowserSession:
         if self._context is None:
             raise RuntimeError("ScheduleBrowserSession must be used as a context manager")
 
+        target_host = (urlparse(url).hostname or "").lower()
+        blocked_types = {"image", "media", "font", "stylesheet"}
+
+        def _handle_route(route: Any) -> None:
+            req = route.request
+            host = (urlparse(req.url).hostname or "").lower()
+            same_site = bool(target_host) and (host == target_host or host.endswith(f".{target_host}"))
+            if not same_site or req.resource_type in blocked_types:
+                route.abort()
+            else:
+                route.continue_()
+
         last_exc: Exception | None = None
         for attempt in range(1, self.max_retries + 1):
             page = self._context.new_page()
             try:
-                try:
-                    page.goto(url, wait_until="networkidle", timeout=self.timeout_ms)
-                except Exception as goto_exc:
-                    if not page.locator(SCHEDULE_LINK_SELECTOR).count():
-                        raise goto_exc
-                page.wait_for_selector(
-                    SCHEDULE_LINK_SELECTOR,
+                page.route("**/*", _handle_route)
+                page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+                page.locator(SCHEDULE_LINK_SELECTOR).first.wait_for(
                     state="attached",
                     timeout=self.timeout_ms,
                 )
