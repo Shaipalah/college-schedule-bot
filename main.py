@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -88,11 +89,102 @@ def create_http_session() -> requests.Session:
 
 HTTP_SESSION = create_http_session()
 
+SCHEDULE_LINK_SELECTOR = 'a[href*=".xls" i], a[href*=".pdf" i]'
 
-def fetch_bytes(url: str) -> bytes:
-    resp = HTTP_SESSION.get(url, timeout=(20, 45))
-    resp.raise_for_status()
-    return resp.content
+
+class ScheduleBrowserSession:
+    """Headless Chromium session for loading rgkript.ru and downloading schedule files with shared cookies."""
+
+    def __init__(self, timeout_ms: int = 45_000, max_retries: int = 3) -> None:
+        self.timeout_ms = timeout_ms
+        self.max_retries = max_retries
+        self._pw: Any = None
+        self._browser: Any = None
+        self._context: Any = None
+
+    def __enter__(self) -> "ScheduleBrowserSession":
+        from playwright.sync_api import sync_playwright
+
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(headless=True)
+        self._context = self._browser.new_context(
+            user_agent=REQUEST_HEADERS["User-Agent"],
+            locale="ru-RU",
+            ignore_https_errors=True,
+        )
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        for obj, method in (
+            (self._context, "close"),
+            (self._browser, "close"),
+            (self._pw, "stop"),
+        ):
+            if obj is not None:
+                try:
+                    getattr(obj, method)()
+                except Exception:
+                    pass
+        self._context = None
+        self._browser = None
+        self._pw = None
+
+    def fetch_page_html(self, url: str = PAGE_URL) -> str:
+        if self._context is None:
+            raise RuntimeError("ScheduleBrowserSession must be used as a context manager")
+
+        last_exc: Exception | None = None
+        for attempt in range(1, self.max_retries + 1):
+            page = self._context.new_page()
+            try:
+                try:
+                    page.goto(url, wait_until="networkidle", timeout=self.timeout_ms)
+                except Exception as goto_exc:
+                    if not page.locator(SCHEDULE_LINK_SELECTOR).count():
+                        raise goto_exc
+                page.wait_for_selector(
+                    SCHEDULE_LINK_SELECTOR,
+                    state="attached",
+                    timeout=self.timeout_ms,
+                )
+                return page.content()
+            except Exception as exc:
+                last_exc = exc
+                print(
+                    f"Warning: Playwright page load attempt {attempt}/{self.max_retries} failed for {url}: {exc}",
+                    file=sys.stderr,
+                )
+                if attempt < self.max_retries:
+                    time.sleep(2 * attempt)
+            finally:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+
+        raise RuntimeError(f"Failed to load {url} via Playwright after {self.max_retries} attempts: {last_exc}")
+
+    def fetch_bytes(self, url: str) -> bytes:
+        if self._context is None:
+            raise RuntimeError("ScheduleBrowserSession must be used as a context manager")
+
+        last_exc: Exception | None = None
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                resp = self._context.request.get(url, timeout=self.timeout_ms)
+                if not resp.ok:
+                    raise RuntimeError(f"HTTP {resp.status} {resp.status_text} for {url}")
+                return resp.body()
+            except Exception as exc:
+                last_exc = exc
+                print(
+                    f"Warning: Playwright file download attempt {attempt}/{self.max_retries} failed for {url}: {exc}",
+                    file=sys.stderr,
+                )
+                if attempt < self.max_retries:
+                    time.sleep(2 * attempt)
+
+        raise RuntimeError(f"Failed to download {url} via Playwright after {self.max_retries} attempts: {last_exc}")
 
 
 def parse_schedule_page(html_text: str) -> tuple[dict[str, str] | None, list[dict[str, str]]]:
@@ -386,98 +478,95 @@ def main() -> int:
     state_changed = False
     sent_anything = False
 
-    print(f"Fetching {PAGE_URL} for group '{group_name}'...")
-    try:
-        page_resp = HTTP_SESSION.get(PAGE_URL, timeout=(20, 45))
-        page_resp.raise_for_status()
-    except requests.exceptions.RequestException as exc:
-        print(
-            f"Warning: could not reach {PAGE_URL} ({exc}). Skipping this check.",
-            file=sys.stderr,
-        )
-        return 0
-
-    if not page_resp.encoding or page_resp.encoding.lower() == "iso-8859-1":
-        page_resp.encoding = page_resp.apparent_encoding or "utf-8"
-
-    xls_info, pdf_links = parse_schedule_page(page_resp.text)
-    print(f"Found XLS: {xls_info}")
-    print(f"Found replacement PDFs: {len(pdf_links)}")
-
-    # 1. Check general .xls schedule
-    if xls_info:
-        xls_url = xls_info["url"]
+    print(f"Fetching {PAGE_URL} for group '{group_name}' via Playwright...")
+    with ScheduleBrowserSession() as browser_session:
         try:
-            xls_bytes = fetch_bytes(xls_url)
-        except requests.exceptions.RequestException as exc:
-            print(f"Warning: failed to download XLS {xls_url} ({exc}).", file=sys.stderr)
-            xls_bytes = None
+            page_html = browser_session.fetch_page_html(PAGE_URL)
+        except Exception as exc:
+            print(
+                f"Warning: could not reach {PAGE_URL} ({exc}). Skipping this check.",
+                file=sys.stderr,
+            )
+            return 0
 
-        if xls_bytes is not None:
-            xls_hash = sha256_bytes(xls_bytes)
-            prev_xls = state.get("xls") or {}
+        xls_info, pdf_links = parse_schedule_page(page_html)
+        print(f"Found XLS: {xls_info}")
+        print(f"Found replacement PDFs: {len(pdf_links)}")
 
-            if prev_xls.get("url") != xls_url or prev_xls.get("sha256") != xls_hash:
-                print(f"XLS changed or new: {xls_url} (sha256={xls_hash[:12]}...)")
-                schedule_msg = parse_xls_for_group(xls_bytes, group_name)
-                if schedule_msg:
-                    send_telegram_message(token, chat_id, schedule_msg)
-                    sent_anything = True
-                    print(f"Sent XLS schedule for group '{group_name}'.")
+        # 1. Check general .xls schedule
+        if xls_info:
+            xls_url = xls_info["url"]
+            try:
+                xls_bytes = browser_session.fetch_bytes(xls_url)
+            except Exception as exc:
+                print(f"Warning: failed to download XLS {xls_url} ({exc}).", file=sys.stderr)
+                xls_bytes = None
+
+            if xls_bytes is not None:
+                xls_hash = sha256_bytes(xls_bytes)
+                prev_xls = state.get("xls") or {}
+
+                if prev_xls.get("url") != xls_url or prev_xls.get("sha256") != xls_hash:
+                    print(f"XLS changed or new: {xls_url} (sha256={xls_hash[:12]}...)")
+                    schedule_msg = parse_xls_for_group(xls_bytes, group_name)
+                    if schedule_msg:
+                        send_telegram_message(token, chat_id, schedule_msg)
+                        sent_anything = True
+                        print(f"Sent XLS schedule for group '{group_name}'.")
+                    else:
+                        print(f"Group '{group_name}' not found in sheet 'Учебные группы'.")
+
+                    state["xls"] = {
+                        "url": xls_url,
+                        "sha256": xls_hash,
+                        "title": xls_info["title"],
+                    }
+                    state_changed = True
                 else:
-                    print(f"Group '{group_name}' not found in sheet 'Учебные группы'.")
+                    print("XLS schedule is unchanged.")
 
-                state["xls"] = {
-                    "url": xls_url,
-                    "sha256": xls_hash,
-                    "title": xls_info["title"],
+        # 2. Check replacement .pdf files
+        pdfs_state: dict[str, Any] = state.setdefault("pdfs", {})
+        for pdf_item in pdf_links:
+            pdf_url = pdf_item["url"]
+            pdf_title = pdf_item["title"]
+            try:
+                pdf_bytes = browser_session.fetch_bytes(pdf_url)
+            except Exception as exc:
+                print(f"Warning: failed to download PDF {pdf_url} ({exc}).", file=sys.stderr)
+                continue
+
+            pdf_hash = sha256_bytes(pdf_bytes)
+
+            prev_pdf = pdfs_state.get(pdf_url) or {}
+            if prev_pdf.get("sha256") != pdf_hash:
+                print(f"PDF changed or new: {pdf_url} (sha256={pdf_hash[:12]}...)")
+                headers_found, group_matches = parse_pdf_for_group(pdf_bytes, group_name)
+                if group_matches:
+                    msg_lines = [
+                        f"🔄 <b>{html.escape(pdf_title)}</b>",
+                        f"Группа: <b>{html.escape(group_name)}</b>",
+                    ]
+                    if headers_found:
+                        msg_lines.append(f"<i>{html.escape(headers_found[0])}</i>")
+                    msg_lines.append("")
+                    msg_lines.extend(html.escape(line) for line in group_matches)
+                    send_telegram_message(token, chat_id, "\n".join(msg_lines))
+
+                    filename = Path(urlparse(pdf_url).path).name or "zameny.pdf"
+                    send_telegram_document(token, chat_id, filename, pdf_bytes, caption=pdf_title)
+                    sent_anything = True
+                    print(f"Sent PDF replacements and file '{filename}' for group '{group_name}'.")
+                else:
+                    print(f"No replacements for '{group_name}' in '{pdf_title}'.")
+
+                pdfs_state[pdf_url] = {
+                    "sha256": pdf_hash,
+                    "title": pdf_title,
                 }
                 state_changed = True
             else:
-                print("XLS schedule is unchanged.")
-
-    # 2. Check replacement .pdf files
-    pdfs_state: dict[str, Any] = state.setdefault("pdfs", {})
-    for pdf_item in pdf_links:
-        pdf_url = pdf_item["url"]
-        pdf_title = pdf_item["title"]
-        try:
-            pdf_bytes = fetch_bytes(pdf_url)
-        except requests.exceptions.RequestException as exc:
-            print(f"Warning: failed to download PDF {pdf_url} ({exc}).", file=sys.stderr)
-            continue
-
-        pdf_hash = sha256_bytes(pdf_bytes)
-
-        prev_pdf = pdfs_state.get(pdf_url) or {}
-        if prev_pdf.get("sha256") != pdf_hash:
-            print(f"PDF changed or new: {pdf_url} (sha256={pdf_hash[:12]}...)")
-            headers_found, group_matches = parse_pdf_for_group(pdf_bytes, group_name)
-            if group_matches:
-                msg_lines = [
-                    f"🔄 <b>{html.escape(pdf_title)}</b>",
-                    f"Группа: <b>{html.escape(group_name)}</b>",
-                ]
-                if headers_found:
-                    msg_lines.append(f"<i>{html.escape(headers_found[0])}</i>")
-                msg_lines.append("")
-                msg_lines.extend(html.escape(line) for line in group_matches)
-                send_telegram_message(token, chat_id, "\n".join(msg_lines))
-
-                filename = Path(urlparse(pdf_url).path).name or "zameny.pdf"
-                send_telegram_document(token, chat_id, filename, pdf_bytes, caption=pdf_title)
-                sent_anything = True
-                print(f"Sent PDF replacements and file '{filename}' for group '{group_name}'.")
-            else:
-                print(f"No replacements for '{group_name}' in '{pdf_title}'.")
-
-            pdfs_state[pdf_url] = {
-                "sha256": pdf_hash,
-                "title": pdf_title,
-            }
-            state_changed = True
-        else:
-            print(f"PDF '{pdf_title}' is unchanged.")
+                print(f"PDF '{pdf_title}' is unchanged.")
 
     if state_changed:
         save_state(STATE_FILE, state)
