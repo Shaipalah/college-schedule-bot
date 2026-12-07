@@ -31,14 +31,15 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py
 
-      - name: Commit updated schedule_state.json
+      - name: Commit updated schedule state and data
         run: |
-          if ! git diff --quiet schedule_state.json; then
+          if [ -n "$(git status --porcelain schedule_state.json schedule_data.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add schedule_state.json
-            git commit -m "chore: update schedule_state.json"
+            git add schedule_state.json schedule_data.json
+            git commit -m "chore: update schedule state and data"
+            git pull --rebase
             git push
           else
-            echo "No changes in schedule_state.json"
+            echo "No changes in schedule_state.json or schedule_data.json"
           fi
