@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "group_name": "ТЭТ-22",
-  "updated_at": "2026-12-09T14:16:12+03:00",
+  "updated_at": "2026-12-11T14:17:12+03:00",
   "xls": {
     "url": "https://rgkript.ru/wp-content/uploads//2026/12/08.12.2026-dlya-sajta_crd.xls",
     "sha256": "93864caf6d6628e7b59b411c85b0038aac7bdb02c1ca6626714b375c584c6461",
@@ -492,6 +492,44 @@
         "10.12.2026 г. (четверг) 4 курс (верхняя неделя)"
       ],
       "entries": []
+    },
+    "2026-12-12": {
+      "date": "2026-12-12",
+      "title": "ЗАМЕНЫ на 12.12.2026 г.",
+      "source_urls": [
+        "https://rgkript.ru/wp-content/uploads//2026/12/ZAMENY-12.12.26-g-izm..pdf"
+      ],
+      "source_hashes": [
+        "2926f32a746529ed4d3dbd5ba7bb33fcfbd098ddc39ea27a4b5d4b312010e835"
+      ],
+      "headers": [
+        "ЗАМЕНЫ",
+        "12.12.2026 г. (суббота) 1 курс (верхняя неделя)",
+        "12.12.2026 г. (суббота) 2 курс (верхняя неделя)",
+        "12.12.2026 г. (суббота) 4 курс (верхняя неделя)"
+      ],
+      "entries": [
+        {
+          "pair_nums": [
+            1
+          ],
+          "scheduled": "Дополнительно",
+          "replacement": "Самойлова Т.А. 113",
+          "subjects": [],
+          "raw_line": "1п: Дополнительно → Самойлова Т.А. 113",
+          "is_cancellation": false
+        },
+        {
+          "pair_nums": [
+            4
+          ],
+          "scheduled": "Самойлова Т.А.",
+          "replacement": "б/з",
+          "subjects": [],
+          "raw_line": "4п: Самойлова Т.А. → б/з",
+          "is_cancellation": true
+        }
+      ]
     }
   }
 }
