@@ -64,8 +64,10 @@ _TEACHER_ONLY_RE = re.compile(
 )
 _TEACHER_WITH_ROOM_RE = re.compile(
     r"^[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.?|\s+[А-ЯЁ]\.[А-ЯЁ]\.?)"
-    r"(?:\s*[,/]\s*[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.?|\s+[А-ЯЁ]\.[А-ЯЁ]\.?))*"
-    r"(?:\s+(?:а\.?\s*[\w./-]+|каб\.?\s*[\w./-]+|ауд\.?\s*[\w./-]+|с/з|а/к\s*\d+|\d{2,3}[а-яА-Я]?))*$",
+    r"(?:\s*(?:[,/]|\s)\s*[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.?|\s+[А-ЯЁ]\.[А-ЯЁ]\.?))*"
+    r"(?:\s*\([^)]{1,40}\))?"
+    r"(?:\s+(?:а\.?\s*[\w./-]+|каб\.?\s*[\w./-]+|ауд\.?\s*[\w./-]+|с/з|а/к\s*\d+|\d{2,3}[а-яА-Я]?))*"
+    r"(?:\s*\([^)]{1,40}\))?$",
     re.IGNORECASE,
 )
 _ROOM_ONLY_RE = re.compile(
@@ -896,6 +898,29 @@ def _merge_pdf_entries(sorted_items: list[dict[str, Any]]) -> tuple[list[str], l
     return headers, merged_entries
 
 
+def _build_stale_xls_fallback_url(xls_url: str, xls_title: str) -> str | None:
+    """If the heading date is newer than the date in the .xls URL, build the expected updated URL."""
+    title_date_iso = extract_date_from_texts([xls_title])
+    url_date_iso = extract_date_from_texts([xls_url])
+    if not title_date_iso or not url_date_iso or title_date_iso <= url_date_iso:
+        return None
+    title_date = date.fromisoformat(title_date_iso)
+    url_date = date.fromisoformat(url_date_iso)
+    old_full = url_date.strftime("%d.%m.%Y")
+    new_full = title_date.strftime("%d.%m.%Y")
+    parsed = urlparse(xls_url)
+    if old_full not in parsed.path:
+        return None
+    new_path = parsed.path.replace(old_full, new_full, 1)
+    # Normalize month segment if year/month rolled over (e.g. /2026/11/ -> /2026/12/)
+    old_ym = f"/{url_date.year}/{url_date.month:02d}/"
+    new_ym = f"/{title_date.year}/{title_date.month:02d}/"
+    if old_ym in new_path and new_ym != old_ym:
+        new_path = new_path.replace(old_ym, new_ym, 1)
+    new_path = re.sub(r"/{2,}", "/", new_path)
+    return parsed._replace(path=new_path).geturl()
+
+
 def sync_schedule_and_data(
     browser_session: Any,
     state: dict[str, Any],
@@ -926,11 +951,28 @@ def sync_schedule_and_data(
     # 1. Check general .xls schedule
     if xls_info:
         xls_url = xls_info["url"]
-        try:
-            xls_bytes = browser_session.fetch_bytes(xls_url)
-        except Exception as exc:
-            print(f"Warning: failed to download XLS {xls_url} ({exc}).", file=sys.stderr)
-            xls_bytes = None
+        xls_bytes: bytes | None = None
+        fallback_url = _build_stale_xls_fallback_url(xls_url, xls_info["title"])
+        if fallback_url:
+            try:
+                candidate_bytes = browser_session.fetch_bytes(fallback_url)
+                if candidate_bytes:
+                    print(
+                        f"Detected stale XLS link ({xls_url}); using newer file matching title: {fallback_url}"
+                    )
+                    xls_url = fallback_url
+                    xls_bytes = candidate_bytes
+            except Exception as exc:
+                print(
+                    f"Info: newer XLS probe {fallback_url} unavailable ({exc}); falling back to linked URL.",
+                    file=sys.stderr,
+                )
+        if xls_bytes is None:
+            try:
+                xls_bytes = browser_session.fetch_bytes(xls_url)
+            except Exception as exc:
+                print(f"Warning: failed to download XLS {xls_url} ({exc}).", file=sys.stderr)
+                xls_bytes = None
 
         if xls_bytes is not None:
             xls_hash = sha256_bytes(xls_bytes)

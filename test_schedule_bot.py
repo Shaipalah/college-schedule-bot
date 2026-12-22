@@ -118,6 +118,35 @@ class ParsePdfStructuredTests(unittest.TestCase):
             "2027-01-07",
         )
 
+    def test_teacher_with_parenthetical_note_and_multiple_teachers_not_treated_as_subject(self) -> None:
+        self.assertEqual(
+            schedule_bot.extract_subjects_from_lines(["Коробенко С.В. (сам. раб.)"]),
+            [],
+        )
+        self.assertEqual(
+            schedule_bot.extract_subjects_from_lines(["Шмыглина А.Е. (Экзамен) 237"]),
+            [],
+        )
+        self.assertEqual(
+            schedule_bot.extract_subjects_from_lines(["Романова А.В. Астафьева Н.Б. 207 130б"]),
+            [],
+        )
+
+    def test_stale_xls_fallback_url(self) -> None:
+        self.assertEqual(
+            schedule_bot._build_stale_xls_fallback_url(
+                "https://rgkript.ru/wp-content/uploads//2026/12/15.12.2026-dlya-sajta_crd.xls",
+                "Расписание учебных занятий с 22.12.2026",
+            ),
+            "https://rgkript.ru/wp-content/uploads/2026/12/22.12.2026-dlya-sajta_crd.xls",
+        )
+        self.assertIsNone(
+            schedule_bot._build_stale_xls_fallback_url(
+                "https://rgkript.ru/wp-content/uploads/2026/12/22.12.2026-dlya-sajta_crd.xls",
+                "Расписание учебных занятий с 22.12.2026",
+            )
+        )
+
 
 class ParseXlsStructuredTests(unittest.TestCase):
     def test_extracts_days_subjects_and_teacher_mapping(self) -> None:
