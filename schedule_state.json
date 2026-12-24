@@ -1,6 +1,6 @@
 {
   "xls": {
-    "url": "https://rgkript.ru/wp-content/uploads/2026/12/22.12.2026-dlya-sajta_crd.xls",
+    "url": "https://rgkript.ru/wp-content/uploads//2026/12/22.12.2026-dlya-sajta_crd.xls",
     "sha256": "a50f09b6117f11cf11e65a26f14c36f69a93d2015a7c6b0707108ff639b09760",
     "title": "Расписание учебных занятий с 22.12.2026"
   },
@@ -72,6 +72,10 @@
     "https://rgkript.ru/wp-content/uploads//2026/12/ZAMENY-23.12.26-g.pdf": {
       "sha256": "7d4d68015915617198f9e0925f11620bdfc349aec942abfaba95be2d7d6cec36",
       "title": "ЗАМЕНЫ на 23.12.2026 г."
+    },
+    "https://rgkript.ru/wp-content/uploads//2026/12/ZAMENY-25.12.26-g-1.pdf": {
+      "sha256": "68346dbd30932a1fe53a04f92b5345c3031ddd85ad5a01a2cee4f99a97962ba3",
+      "title": "ЗАМЕНЫ на 25.12.2026 г."
     }
   }
 }
